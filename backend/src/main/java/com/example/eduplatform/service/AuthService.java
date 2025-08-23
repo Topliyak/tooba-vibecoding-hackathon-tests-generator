@@ -1,16 +1,17 @@
 package com.example.eduplatform.service;
 
-import com.example.eduplatform.model.User;
+import com.example.eduplatform.model.Users;
 import com.example.eduplatform.repository.UserRepository;
 import com.example.eduplatform.repository.LectorAccountRepository;
 import com.example.eduplatform.repository.StudentAccountRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.InsufficientAuthenticationException;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 @Service
 public class AuthService {
@@ -24,35 +25,38 @@ public class AuthService {
     @Autowired
     private StudentAccountRepository studentAccountRepository;
 
-    private BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
-
-    public Map<String, Object> authenticate(String username, String password) throws Exception {
-        // Ищем пользователя в таблице user
-        Optional<User> user = userRepository.findByUsername(username);
-        if (!user.isPresent() || !passwordEncoder.matches(password, user.get().getPasswordHash())) {
-            throw new Exception("Invalid credentials");
+    // Без PasswordEncoder: сравнение пароля в открытом виде
+    public Map<String, Object> authenticate(String username, String password) {
+        if (username == null || username.isBlank() || password == null) {
+            throw new BadCredentialsException("Empty username or password");
         }
 
-        Long userId = user.get().getId();
+        Users user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
 
-        // Проверяем в таблице lector_account
-        if (lectorAccountRepository.findByUser_Id(userId).isPresent()) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("userId", username);
+        // Сравнение пароля напрямую (plain text)
+        if (!password.equals(user.getPasswordHash())) {
+            throw new BadCredentialsException("Bad credentials");
+        }
+
+        Long userId = user.getId();
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("id", userId);
+        result.put("username", user.getUsername());
+
+        if (lectorAccountRepository.findByUsers_Id(userId).isPresent()) {
             result.put("role", "LECTOR");
-            result.put("id", userId);
+            result.put("userId", userId);
             return result;
         }
 
-        // Проверяем в таблице student_account
-        if (studentAccountRepository.findByUser_Id(userId).isPresent()) {
-            Map<String, Object> result = new HashMap<>();
-            result.put("userId", username);
+        if (studentAccountRepository.findByUsers_Id(userId).isPresent()) {
             result.put("role", "STUDENT");
-            result.put("id", userId);
+            result.put("userId", userId);
             return result;
         }
 
-        throw new Exception("User role not found");
+        throw new InsufficientAuthenticationException("Role not found");
     }
 }
